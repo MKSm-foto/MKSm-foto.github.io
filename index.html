@@ -497,19 +497,10 @@
   body.screen .roll-fab { display: none !important; }
   .die-wrap {
     position: relative; display: flex; align-items: center; justify-content: center;
+    filter: drop-shadow(0 16px 18px rgba(24, 18, 48, .38)) drop-shadow(0 3px 4px rgba(24, 18, 48, .28));
     transition: transform .42s cubic-bezier(.18, .89, .32, 1.28);
     will-change: transform;
     perspective: 900px;
-  }
-  /* тень лежит на полу: она не улетает вместе с костью, а только бледнеет и сжимается,
-     пока кость в воздухе (--lift: 0 на полу, 1 в верхней точке подлёта) */
-  .die-wrap::before {
-    content: ''; position: absolute; left: 50%; bottom: -8%;
-    width: 88%; height: 25%; border-radius: 50%; pointer-events: none;
-    background: radial-gradient(closest-side, rgba(20, 14, 44, .60) 0%, rgba(20, 14, 44, .38) 50%, rgba(20, 14, 44, 0) 100%);
-    transform: translateX(-50%) scale(calc(1 - var(--lift, 0) * .34));
-    opacity: calc(1 - var(--lift, 0) * .6);
-    filter: blur(2px);
   }
   .die-wrap svg { display: block; overflow: visible; }
 
@@ -534,18 +525,6 @@
     display: block; width: 74%; height: 74%; border-radius: 50%; place-self: center;
     background: currentColor; box-shadow: inset 0 -1px 2px #00000033;
   }
-  /* плоский режим (3D выключен): те же грани, но без перспективы */
-  .flatdie {
-    position: relative; width: 100%; height: 100%; box-sizing: border-box; padding: 13%; border-radius: 18%;
-    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
-    box-shadow: inset 0 0 0 2px #ffffff45, inset 0 -14px 22px #0000002b, inset 0 14px 22px #ffffff2b;
-  }
-  .flatdie i {
-    display: block; width: 74%; height: 74%; border-radius: 50%; place-self: center;
-    background: currentColor; box-shadow: inset 0 -1px 2px #00000033;
-  }
-  .flatpoly, .flatcoin { width: 100%; height: 100%; display: block; }
-  .flatpoly svg, .flatcoin svg { display: block; width: 100%; height: 100%; overflow: visible; }
   @media (prefers-reduced-motion: reduce) {
     .die-wrap { transition: none; }
   }
@@ -862,11 +841,6 @@
       <span class="tc">Количество</span>
       <input type="range" id="diceCount" min="1" max="8" step="1" value="2" aria-label="Сколько кубиков">
       <span class="val" id="diceCountVal">2</span>
-    </div>
-    <div class="tr">
-      <span class="tc">Объём</span>
-      <button class="mini wide" id="dice3dBtn" type="button" aria-pressed="true">3D вкл</button>
-      <span class="tn">вращать кубики в 3D</span>
     </div>
     <div class="count" id="diceResult"></div>
     <div class="hint">Ползунок ведёт только по настоящим костям: монета, d4, d6, d8, d10, d12, d20 — промежуточных значений нет. Бросок — кнопкой на главном экране или тапом по сцене.</div>
@@ -1521,7 +1495,7 @@
 
   var settings = {
     deck: 'questions', sound: true, timer: 0, weighLevel: true, confetti: true,
-    prizeMode: 'prize', diceCount: 2, diceFaces: 6, dice3d: true,   // объёмные кости; выкл — плоские грани без вращения
+    prizeMode: 'prize', diceCount: 2, diceFaces: 6,
     imageFullscreen: false,      // картинку вопроса сразу на весь экран
     showClock: false,            // часы на большом экране
     recFormat: 'mp4'             // формат записи: mp4 | webm | gif
@@ -2034,11 +2008,7 @@
 
   // кость занимает столько места, сколько даёт окно: на большом экране крупная,
   // на маленьком — не меньше прежнего минимума
-  // доля от «потолка» окна: 1 кость — самая большая, к восьми мельчает почти вдвое
-  var DICE_COUNT_SHRINK = [1, 0.86, 0.76, 0.68, 0.62, 0.57, 0.53, 0.50];
-
   function dicePx(n) {
-    n = clamp(n, 1, 8);
     var rows = diceRows(n);
     var maxRow = Math.max.apply(null, rows);
     var gap = clamp(window.innerWidth * 0.02, 10, 30);
@@ -2047,7 +2017,6 @@
     var byW = (availW - gap * (maxRow - 1)) / maxRow;
     var byH = (availH - gap * (rows.length - 1)) / rows.length;
     var top = clamp(Math.min(window.innerWidth, window.innerHeight) * 0.40, 110, 280);
-    top *= DICE_COUNT_SHRINK[n - 1];
     return Math.round(clamp(Math.min(byW, byH) * 0.94, 46, top));
   }
 
@@ -2222,37 +2191,22 @@
     return model;
   }
 
-  // скругление углов грани: на каждом угле отступаем по ребру и срезаем его квадратичной дугой
-  function roundPolyPath(pts, S, trim) {
-    var n = pts.length, i, d = '', cur, prev, next, l1, l2, tr, cx0, cy0, x1, y1, x2, y2;
-    if (n < 3) return '';
-    for (i = 0; i < n; i++) {
-      cur = pts[i]; prev = pts[(i + n - 1) % n]; next = pts[(i + 1) % n];
-      cx0 = cur[0] * S; cy0 = cur[1] * S;
-      l1 = Math.sqrt((prev[0] - cur[0]) * (prev[0] - cur[0]) + (prev[1] - cur[1]) * (prev[1] - cur[1])) * S;
-      l2 = Math.sqrt((next[0] - cur[0]) * (next[0] - cur[0]) + (next[1] - cur[1]) * (next[1] - cur[1])) * S;
-      if (l1 < 1e-6 || l2 < 1e-6) { d += (i ? ' L ' : 'M ') + cx0.toFixed(2) + ' ' + cy0.toFixed(2); continue; }
-      tr = Math.min(trim, l1 * 0.42, l2 * 0.42);
-      x1 = cx0 + (prev[0] * S - cx0) * tr / l1; y1 = cy0 + (prev[1] * S - cy0) * tr / l1;
-      x2 = cx0 + (next[0] * S - cx0) * tr / l2; y2 = cy0 + (next[1] * S - cy0) * tr / l2;
-      d += (i ? ' L ' : 'M ') + x1.toFixed(2) + ' ' + y1.toFixed(2) +
-        ' Q ' + cx0.toFixed(2) + ' ' + cy0.toFixed(2) + ' ' + x2.toFixed(2) + ' ' + y2.toFixed(2);
-    }
-    return d + ' Z';
-  }
-
   function polyMarkup(faces, col, uid, side) {
     var pm = polyModel(faces), S = side * 0.46;
     var light = hsl(col.h, col.s, Math.min(96, col.l + 20));
     var midc = hsl(col.h, col.s, col.l);
     var dark = hsl(col.h, col.s, Math.max(10, col.l - 26));
     var ink = col.l > 56 ? hsl(col.h, Math.min(70, col.s + 24), 14) : '#ffffff';
-    var html = '', i, f, R, d, gid, fs;
+    var html = '', i, m, p, f, R, pts, gid, fs;
 
     for (i = 0; i < pm.faces.length; i++) {
       f = pm.faces[i];
       R = f.r * S;
-      d = roundPolyPath(f.pts, S, R * 0.11);
+      pts = '';
+      for (m = 0; m < f.pts.length; m++) {
+        p = f.pts[m];
+        pts += (p[0] * S).toFixed(2) + ',' + (p[1] * S).toFixed(2) + ' ';
+      }
       gid = 'pg' + uid + '_' + i;
       fs = R * (f.value > 9 ? 0.68 : 0.85);
       html += '<svg class="pface" viewBox="' + (-R).toFixed(2) + ' ' + (-R).toFixed(2) + ' ' +
@@ -2264,40 +2218,14 @@
         '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2=".72" y2="1">' +
           '<stop offset="0" stop-color="' + light + '"/><stop offset=".56" stop-color="' + midc + '"/>' +
           '<stop offset="1" stop-color="' + dark + '"/></linearGradient></defs>' +
-        '<path d="' + d + '" fill="url(#' + gid + ')" stroke="' + dark + '" stroke-opacity=".45" ' +
-          'stroke-width="' + Math.max(1, R * 0.045).toFixed(1) + '" stroke-linejoin="round"/>' +
-        '<path d="' + d + '" fill="none" stroke="#ffffff" stroke-opacity=".28" ' +
-          'stroke-width="' + Math.max(1, R * 0.05).toFixed(1) + '" stroke-linejoin="round" transform="scale(.88)"/>' +
+        '<polygon points="' + pts + '" fill="url(#' + gid + ')" stroke="' + dark + '" stroke-opacity=".5" ' +
+          'stroke-width="' + Math.max(1, R * 0.05).toFixed(1) + '" stroke-linejoin="round"/>' +
         '<text x="0" y="' + (R * 0.03).toFixed(1) + '" text-anchor="middle" dominant-baseline="central" ' +
           'font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="' + fs.toFixed(1) +
           '" fill="' + ink + '">' + f.value + '</text>' +
         '</svg>';
     }
     return html;
-  }
-
-  // плоская грань многогранника — для режима без 3D
-  function flatPolySvg(faces, value, col, uid) {
-    var pm = polyModel(faces), f = pm.byValue[value] || pm.faces[0], R = f.r;
-    var light = hsl(col.h, col.s, Math.min(96, col.l + 20));
-    var midc = hsl(col.h, col.s, col.l);
-    var dark = hsl(col.h, col.s, Math.max(10, col.l - 26));
-    var ink = col.l > 56 ? hsl(col.h, Math.min(70, col.s + 24), 14) : '#ffffff';
-    var gid = 'fg' + uid + '_' + value;
-    var d = roundPolyPath(f.pts, 1, R * 0.11);
-    var fs = R * (f.value > 9 ? 0.68 : 0.85);
-    return '<div class="flatpoly"><svg viewBox="' + (-R).toFixed(2) + ' ' + (-R).toFixed(2) + ' ' +
-        (2 * R).toFixed(2) + ' ' + (2 * R).toFixed(2) + '" role="img" aria-label="' + f.value + '">' +
-      '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2=".72" y2="1">' +
-        '<stop offset="0" stop-color="' + light + '"/><stop offset=".56" stop-color="' + midc + '"/>' +
-        '<stop offset="1" stop-color="' + dark + '"/></linearGradient></defs>' +
-      '<path d="' + d + '" fill="url(#' + gid + ')" stroke="' + dark + '" stroke-opacity=".45" ' +
-        'stroke-width="' + (R * 0.045).toFixed(2) + '" stroke-linejoin="round"/>' +
-      '<path d="' + d + '" fill="none" stroke="#ffffff" stroke-opacity=".28" ' +
-        'stroke-width="' + (R * 0.05).toFixed(2) + '" stroke-linejoin="round" transform="scale(.88)"/>' +
-      '<text x="0" y="' + (R * 0.03).toFixed(2) + '" text-anchor="middle" dominant-baseline="central" ' +
-        'font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="' + fs.toFixed(2) +
-        '" fill="' + ink + '">' + f.value + '</text></svg></div>';
   }
 
   // ============================================================
@@ -2343,83 +2271,40 @@
   }
 
   // ============================================================
-  //  МОНЕТА: пятирублёвка — орёл (аверс) и «5 РУБЛЕЙ» (реверс)
+  //  монета: классический круг — орёл и решка, две стороны одного диска
   // ============================================================
-  var COIN_INK = '#39445a';
-
-  // половина силуэта двуглавого орла: крыло и клюв; вторая половина — зеркальная
-  var COIN_EAGLE_WING = 'M 47.4 41.4 L 33.2 32.2 L 36.6 41.2 L 28.2 42.2 L 36.2 47.4 L 31.4 54.8 L 40.4 52.2 L 44.6 57.6 L 47.8 48.6 Z';
-  var COIN_EAGLE_BEAK = 'M 44.6 39.4 L 41.2 38.9 L 44.8 37.4 Z';
-
-  function coinFaceSvg(isHeads, uid) {
-    var gid = 'cg' + uid + (isHeads ? 'h' : 't');
-    var arcId = 'ca' + uid + (isHeads ? 'h' : 't');
-    var dots = '', i, a, x, y;
-    for (i = 0; i < 28; i++) {
-      a = i * Math.PI * 2 / 28;
-      x = 50 + 43.1 * Math.cos(a);
-      y = 50 + 43.1 * Math.sin(a);
-      dots += '<circle cx="' + x.toFixed(2) + '" cy="' + y.toFixed(2) + '" r=".85"/>';
-    }
-
-    var body;
-    if (isHeads) {
-      // аверс: «БАНК РОССИИ» по дуге, двуглавый орёл, «ПЯТЬ РУБЛЕЙ» внизу
-      var mirror = '<g fill="' + COIN_INK + '" opacity=".82" transform="translate(100,0) scale(-1,1)">' +
-        '<path d="' + COIN_EAGLE_WING + '"/><circle cx="46.6" cy="38.6" r="2.5"/><path d="' + COIN_EAGLE_BEAK + '"/>' +
-        '<path d="M 44.8 35.4 L 46.6 32.4 L 48.2 35.4 Z"/></g>';
-      body = '<defs><path id="' + arcId + '" d="M 20.5 49 A 29.5 29.5 0 0 1 79.5 49"/></defs>' +
-        '<text font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="7.2" letter-spacing="1.1" fill="' + COIN_INK + '">' +
-          '<textPath href="#' + arcId + '" startOffset="50%" text-anchor="middle">БАНК РОССИИ</textPath></text>' +
-        '<g fill="' + COIN_INK + '" opacity=".82">' +
-          '<path d="' + COIN_EAGLE_WING + '"/><circle cx="46.6" cy="38.6" r="2.5"/><path d="' + COIN_EAGLE_BEAK + '"/>' +
-          '<path d="M 44.8 35.4 L 46.6 32.4 L 48.2 35.4 Z"/>' +
-          '<ellipse cx="50" cy="49.4" rx="5" ry="9.4"/>' +
-          '<path d="M 48.2 57.4 L 50 65.4 L 51.8 57.4 Z"/>' +
-          '<path d="M 47 33.4 L 50 27.4 L 53 33.4 Z"/>' +
-          '<circle cx="46.6" cy="39.6" r=".7" fill="#eef2f8"/><circle cx="53.4" cy="39.6" r=".7" fill="#eef2f8"/>' +
-        '</g>' + mirror +
-        '<text x="50" y="79.5" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" ' +
-          'font-size="6.4" letter-spacing=".9" fill="' + COIN_INK + '" opacity=".9">ПЯТЬ РУБЛЕЙ</text>';
-    } else {
-      // реверс: «5 РУБЛЕЙ» и ветвь орнамента по нижнему и правому краю
-      body = '<text x="45" y="48" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" ' +
-          'font-size="30" fill="' + COIN_INK + '">5</text>' +
-        '<text x="45" y="67" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" ' +
-          'font-size="7.2" letter-spacing="1.7" fill="' + COIN_INK + '" opacity=".9">РУБЛЕЙ</text>' +
-        '<g fill="none" stroke="' + COIN_INK + '" stroke-width="1.1" stroke-linecap="round" opacity=".55">' +
-          '<path d="M 14 59 C 21 72 37 82 55 80 C 69 78 80 68 85 54"/>' +
-          '<path d="M 22 68 C 32 78 48 85 64 82 C 74 80 82 73 87 62"/>' +
-        '</g>' +
-        '<g fill="' + COIN_INK + '" opacity=".55">' +
-          '<ellipse cx="27" cy="74" rx="1.3" ry="3.2" transform="rotate(-38 27 74)"/>' +
-          '<ellipse cx="39" cy="80" rx="1.3" ry="3.2" transform="rotate(-16 39 80)"/>' +
-          '<ellipse cx="52" cy="82" rx="1.3" ry="3.2" transform="rotate(4 52 82)"/>' +
-          '<ellipse cx="65" cy="80" rx="1.3" ry="3.2" transform="rotate(24 65 80)"/>' +
-          '<ellipse cx="76" cy="73" rx="1.3" ry="3.2" transform="rotate(46 76 73)"/>' +
-          '<ellipse cx="83" cy="62" rx="1.3" ry="3.2" transform="rotate(68 83 62)"/>' +
-        '</g>';
-    }
-
-    return '<svg viewBox="0 0 100 100" role="img" aria-label="' + (isHeads ? 'орёл' : 'решка') + '">' +
-      '<defs><radialGradient id="' + gid + '" cx=".36" cy=".3" r=".86">' +
-        '<stop offset="0" stop-color="#ffffff"/><stop offset=".42" stop-color="#e3e8f0"/>' +
-        '<stop offset=".76" stop-color="#aeb9c9"/><stop offset="1" stop-color="#7f8b9d"/>' +
-      '</radialGradient></defs>' +
-      '<circle cx="50" cy="50" r="48.8" fill="#5d697b"/>' +
-      '<circle cx="50" cy="50" r="47" fill="url(#' + gid + ')" stroke="#eef2f8" stroke-width="1.3"/>' +
-      '<circle cx="50" cy="50" r="43.2" fill="none" stroke="#7c8799" stroke-width="1" opacity=".5"/>' +
-      '<g fill="#7c8799" opacity=".6">' + dots + '</g>' +
-      '<circle cx="50" cy="50" r="35.2" fill="none" stroke="' + COIN_INK + '" stroke-width="1.2" opacity=".45"/>' +
-      '<circle cx="50" cy="50" r="33.7" fill="none" stroke="#ffffff" stroke-width=".9" opacity=".65"/>' +
-      '<path d="M 20.5 34.5 A 32 32 0 0 1 60 17.6" fill="none" stroke="rgba(255,255,255,.6)" ' +
-        'stroke-width="2.6" stroke-linecap="round"/>' +
-      body + '</svg>';
-  }
-
   function coinMarkup(value, col, uid) {
-    return '<div class="coin"><div class="cface">' + coinFaceSvg(true, uid) + '</div>' +
-      '<div class="cface cback">' + coinFaceSvg(false, uid) + '</div></div>';
+    var deep = '#5d420e';
+    function face(isHeads) {
+      var gid = 'cg' + uid + (isHeads ? 'h' : 't');
+      var dots = '', i, a, x, y;
+      for (i = 0; i < 28; i++) {
+        a = i * Math.PI * 2 / 28;
+        x = 50 + 43.1 * Math.cos(a);
+        y = 50 + 43.1 * Math.sin(a);
+        dots += '<circle cx="' + x.toFixed(2) + '" cy="' + y.toFixed(2) + '" r=".85"/>';
+      }
+      return '<svg viewBox="0 0 100 100" role="img" aria-label="' + (isHeads ? 'орёл' : 'решка') + '">' +
+        '<defs><radialGradient id="' + gid + '" cx=".36" cy=".3" r=".86">' +
+          '<stop offset="0" stop-color="#fff8d8"/><stop offset=".42" stop-color="#f4d97c"/>' +
+          '<stop offset=".76" stop-color="#d9ab3e"/><stop offset="1" stop-color="#ad8023"/>' +
+        '</radialGradient></defs>' +
+        '<circle cx="50" cy="50" r="48.8" fill="#7d5c17"/>' +
+        '<circle cx="50" cy="50" r="47" fill="url(#' + gid + ')" stroke="#f9e6a2" stroke-width="1.3"/>' +
+        '<circle cx="50" cy="50" r="43.2" fill="none" stroke="#8a6418" stroke-width="1" opacity=".5"/>' +
+        '<g fill="#8a6418" opacity=".6">' + dots + '</g>' +
+        '<circle cx="50" cy="50" r="35.6" fill="none" stroke="' + deep + '" stroke-width="1.3" opacity=".5"/>' +
+        '<circle cx="50" cy="50" r="33.9" fill="none" stroke="#fff3c4" stroke-width=".9" opacity=".65"/>' +
+        '<path d="M 20.5 34.5 A 32 32 0 0 1 60 17.6" fill="none" stroke="rgba(255,255,255,.6)" ' +
+          'stroke-width="2.6" stroke-linecap="round"/>' +
+        '<text x="50" y="49" text-anchor="middle" dominant-baseline="central" font-family="var(--font)" ' +
+          'font-weight="700" font-size="30" fill="' + deep + '">' + (isHeads ? 'О' : 'Р') + '</text>' +
+        '<text x="50" y="73" text-anchor="middle" font-family="var(--font)" font-weight="700" ' +
+          'font-size="7.6" letter-spacing="1.8" fill="' + deep + '" opacity=".85">' +
+          (isHeads ? 'ОРЁЛ' : 'РЕШКА') + '</text></svg>';
+    }
+    return '<div class="coin"><div class="cface">' + face(true) + '</div>' +
+      '<div class="cface cback">' + face(false) + '</div></div>';
   }
 
   // ---------- сборка одной кости ----------
@@ -2437,26 +2322,6 @@
     if (faces === 6) return cubeMarkup(value, col);
     if (faces === 2) return coinMarkup(value, col, uid);
     return polyMarkup(faces, col, uid, side);
-  }
-
-  // ---------- плоская грань (режим «3D выкл») ----------
-  function flatDie6(value, col) {
-    var top = hsl(col.h, col.s, Math.min(96, col.l + 18));
-    var mid = hsl(col.h, col.s, col.l);
-    var bot = hsl(col.h, col.s, Math.max(12, col.l - 22));
-    var ink = col.l > 56 ? hsl(col.h, Math.min(72, col.s + 26), 13) : '#ffffff';
-    var cells = PIPS[value] || [], pips = '', k;
-    for (k = 0; k < cells.length; k++) {
-      pips += '<i style="grid-area:' + (Math.floor(cells[k] / 3) + 1) + '/' + (cells[k] % 3 + 1) + '"></i>';
-    }
-    return '<div class="flatdie" style="color:' + ink + ';background:linear-gradient(160deg,' +
-      top + ',' + mid + ' 55%,' + bot + ')">' + pips + '</div>';
-  }
-
-  function dieFlatMarkup(faces, value, col, uid) {
-    if (faces === 6) return flatDie6(value, col);
-    if (faces === 2) return '<div class="flatcoin">' + coinFaceSvg(value !== 2, uid) + '</div>';
-    return flatPolySvg(faces, value, col, uid);
   }
 
   // ============================================================
@@ -2492,9 +2357,8 @@
                                'px) rotate(' + off.r.toFixed(1) + 'deg)';
 
         var val = st.values[i] === undefined ? 1 : st.values[i];
-        var flatNow = settings.dice3d === false;
-        wrap.innerHTML = '<div class="die3d" style="transform:' + (flatNow ? 'none' : dieBase(faces, val)) + '">' +
-          (flatNow ? dieFlatMarkup(faces, val, cols[i], i) : dieMarkup(faces, val, cols[i], i, side)) + '</div>';
+        wrap.innerHTML = '<div class="die3d" style="transform:' + dieBase(faces, val) + '">' +
+          dieMarkup(faces, val, cols[i], i, side) + '</div>';
 
         rowEl.appendChild(wrap);
       }
@@ -2551,7 +2415,6 @@
     var f = snapFaces(settings.diceFaces);
     var token = ++diceToken;
     var side = dicePx(n);
-    var flat = settings.dice3d === false;
     var vals = [], sum = 0, same = true, i;
 
     for (i = 0; i < n; i++) {
@@ -2574,7 +2437,6 @@
     for (i = 0; i < dies.length; i++) {
       var pl = {
         el: dies[i],
-        wrap: dies[i].parentNode,
         base: dieBase(f, vals[i] || 1),
         // начало и конец вращения — только целые обороты: в последнем кадре
         // кубик стоит ровно той гранью, что выпала, и при перерисовке не «щёлкает»
@@ -2582,8 +2444,7 @@
         b0: coin ? 0 : 360 * Math.floor(Math.random() * 2),
         rx: coin ? 360 * (3 + Math.floor(Math.random() * 2)) : 360 * (1 + Math.floor(Math.random() * 2)),
         ry: coin ? 0 : 360 * (2 + Math.floor(Math.random() * 2)),
-        jh: coin ? 0.40 + Math.random() * 0.28 : 0.30 + Math.random() * 0.30,
-        dir: Math.random() < 0.5 ? -1 : 1
+        jh: coin ? 0.40 + Math.random() * 0.28 : 0.30 + Math.random() * 0.30
       };
       plans.push(pl);
       diceState.rots.push({ ax: pl.a0, ay: pl.b0, jy: 0 });
@@ -2592,7 +2453,7 @@
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var dur = reduce ? 320 : 1250;
     var started = performance.now();
-    var lastBeep = 0, lastFlip = 0;
+    var lastBeep = 0;
 
     function finish() {
       diceState.values = vals;
@@ -2617,29 +2478,11 @@
       var arc = t < 0.62 ? Math.sin(Math.PI * t / 0.62) : 0;
       for (var k = 0; k < plans.length; k++) {
         var p = plans[k];
-        if (flat) {
-          // без 3D: кость подпрыгивает и покачивается в плоскости, грани перебираются
-          var jyf = -arc * side * 0.24;
-          p.el.style.transform = 'translateY(' + jyf.toFixed(1) + 'px) rotate(' +
-            ((1 - e) * 90 * p.dir).toFixed(1) + 'deg)';
-          if (p.wrap) p.wrap.style.setProperty('--lift', arc.toFixed(3));
-          if (diceState.rots[k]) { diceState.rots[k].ax = 0; diceState.rots[k].ay = 0; diceState.rots[k].jy = jyf; }
-        } else {
-          var jy = -arc * side * p.jh;
-          var ax = p.a0 + p.rx * e, ay = p.b0 + p.ry * e;
-          p.el.style.transform = 'translateY(' + jy.toFixed(1) + 'px) rotateX(' +
-            ax.toFixed(1) + 'deg) rotateY(' + ay.toFixed(1) + 'deg) ' + p.base;
-          if (p.wrap) p.wrap.style.setProperty('--lift', arc.toFixed(3));
-          if (diceState.rots[k]) { diceState.rots[k].ax = ax; diceState.rots[k].ay = ay; diceState.rots[k].jy = jy; }
-        }
-      }
-      // в плоском режиме во время полёта показываем случайные грани — как будто кость мелькает
-      if (flat && t < 0.8 && now - lastFlip > 70) {
-        lastFlip = now;
-        for (var q = 0; q < plans.length; q++) {
-          plans[q].el.innerHTML = dieFlatMarkup(f, 1 + Math.floor(Math.random() * f),
-            (diceState.colors && diceState.colors[q]) || { h: 262, s: 52, l: 60 }, q);
-        }
+        var jy = -arc * side * p.jh;
+        var ax = p.a0 + p.rx * e, ay = p.b0 + p.ry * e;
+        p.el.style.transform = 'translateY(' + jy.toFixed(1) + 'px) rotateX(' +
+          ax.toFixed(1) + 'deg) rotateY(' + ay.toFixed(1) + 'deg) ' + p.base;
+        if (diceState.rots[k]) { diceState.rots[k].ax = ax; diceState.rots[k].ay = ay; diceState.rots[k].jy = jy; }
       }
       if (settings.sound && t < 0.8 && now - lastBeep > 80) {
         lastBeep = now;
@@ -4219,7 +4062,6 @@
       if (typeof s.showClock === 'boolean') settings.showClock = s.showClock;
       if (typeof s.diceCount === 'number') settings.diceCount = clamp(Math.round(s.diceCount), 1, 8);
       if (typeof s.diceFaces === 'number') settings.diceFaces = snapFaces(s.diceFaces);
-      if (typeof s.dice3d === 'boolean') settings.dice3d = s.dice3d;
       if (s.recFormat === 'mp4' || s.recFormat === 'webm' || s.recFormat === 'gif') settings.recFormat = s.recFormat;
     } catch (e) {}
   }
@@ -4374,7 +4216,6 @@
   var diceCountValEl = document.getElementById('diceCountVal');
   var diceFacesEl = document.getElementById('diceFaces');
   var diceFacesValEl = document.getElementById('diceFacesVal');
-  var dice3dBtn = document.getElementById('dice3dBtn');
   var rosterPreviewEl = document.getElementById('rosterPreview');
   var rollFabEl = document.getElementById('rollFab');
   var diceResultEl = document.getElementById('diceResult');
@@ -4416,10 +4257,6 @@
     var faceNow = snapFaces(settings.diceFaces);
     diceFacesEl.value = String(Math.max(0, DICE_TYPES.indexOf(faceNow)));
     diceFacesValEl.textContent = diceName(faceNow);
-    if (dice3dBtn) {
-      dice3dBtn.textContent = settings.dice3d ? '3D вкл' : '3D выкл';
-      dice3dBtn.setAttribute('aria-pressed', settings.dice3d ? 'true' : 'false');
-    }
 
     var mbtns = modeSeg.querySelectorAll('button');
     for (var j = 0; j < mbtns.length; j++) {
@@ -4728,13 +4565,6 @@
   });
 
   diceStageEl.addEventListener('click', function () { rollDice(); });
-
-  dice3dBtn.addEventListener('click', function () {
-    settings.dice3d = !settings.dice3d;
-    saveSettings();
-    syncSettingsUI();
-    if (settings.deck === 'dice' && !diceState.rolling) renderDice();
-  });
   rollFabEl.addEventListener('click', function () { rollDice(); });
 
   // применение настроек: кубики пересобираются, вопросы — перечитываются
@@ -5009,8 +4839,8 @@
   var recResult = { blob: null, url: '', name: '', mime: '' };
 
   var REC_W = 1280, REC_H = 720, REC_FPS = 30;
-  var REC_PREROLL = 0;         // старт вращения сразу: статичного кадра в начале ролика нет
-  var REC_AFTER = 2400;        // плашка в ролике: конфетти успевает опасть, кадр не замирает надолго
+  var REC_PREROLL = 1000;      // секунда до вращения
+  var REC_AFTER = 5000;        // пять секунд плашки
   var GIF_W = 480, GIF_H = 270, GIF_FPS = 12.5;
 
   // формат выбирается в панели: MP4 (если браузер умеет), WebM или GIF
@@ -5337,75 +5167,20 @@
     return [[f.u[0], f.w[0], f.n[0]], [f.u[1], f.w[1], f.n[1]], [f.u[2], f.w[2], f.n[2]]];
   }
 
-  // ---------- мелкие помощники для надписей на монете ----------
-  function recTextSpaced(g, text, x, y, size, sp) {
-    var i, w = [], total = 0;
-    g.font = recFont(size, 700);
-    for (i = 0; i < text.length; i++) { w.push(g.measureText(text[i]).width); total += w[i] + (i ? sp : 0); }
-    var x0 = x - total / 2;
-    g.textAlign = 'left';
-    for (i = 0; i < text.length; i++) { g.fillText(text[i], x0, y); x0 += w[i] + sp; }
-    g.textAlign = 'center';
-  }
-
-  // буквы по верхней дуге окружности радиуса radius; центр координат — центр монеты
-  function recArcText(g, text, radius, size, spacing) {
-    var w = [], total = 0, i;
-    g.font = recFont(size, 700);
-    g.textAlign = 'center';
-    g.textBaseline = 'alphabetic';
-    for (i = 0; i < text.length; i++) {
-      w.push(g.measureText(text[i]).width + spacing);
-      total += w[i];
-    }
-    var a = -Math.PI / 2 - (total / 2) / radius;
-    for (i = 0; i < text.length; i++) {
-      var mid = a + (w[i] / 2) / radius;
-      g.save();
-      g.translate(Math.cos(mid) * radius, Math.sin(mid) * radius);
-      g.rotate(mid + Math.PI / 2);
-      g.fillText(text[i], 0, 0);
-      g.restore();
-      a += w[i] / radius;
-    }
-  }
-
-  // крыло орла и его зеркальная копия (те же контуры, что в SVG-монете)
-  function recEagle(g, fill) {
-    var wing = new Path2D('M 47.4 41.4 L 33.2 32.2 L 36.6 41.2 L 28.2 42.2 L 36.2 47.4 L 31.4 54.8 L 40.4 52.2 L 44.6 57.6 L 47.8 48.6 Z');
-    var beak = new Path2D('M 44.6 39.4 L 41.2 38.9 L 44.8 37.4 Z');
-    var crown = new Path2D('M 44.8 35.4 L 46.6 32.4 L 48.2 35.4 Z');
-    g.fillStyle = fill;
-    g.fill(wing); g.fill(beak); g.fill(crown);
-    g.beginPath(); g.arc(46.6, 38.6, 2.5, 0, TWO_PI); g.fill();
-    g.save(); g.translate(100, 0); g.scale(-1, 1);
-    g.fill(wing); g.fill(beak); g.fill(crown);
-    g.beginPath(); g.arc(46.6, 38.6, 2.5, 0, TWO_PI); g.fill();
-    g.restore();
-    g.beginPath(); g.ellipse(50, 49.4, 5, 9.4, 0, 0, TWO_PI); g.fill();
-    g.beginPath(); g.moveTo(48.2, 57.4); g.lineTo(50, 65.4); g.lineTo(51.8, 57.4); g.closePath(); g.fill();
-    g.beginPath(); g.moveTo(47, 33.4); g.lineTo(50, 27.4); g.lineTo(53, 33.4); g.closePath(); g.fill();
-    g.fillStyle = 'rgba(238,242,248,.9)';
-    g.beginPath(); g.arc(46.6, 39.6, .7, 0, TWO_PI); g.fill();
-    g.beginPath(); g.arc(53.4, 39.6, .7, 0, TWO_PI); g.fill();
-  }
-
-  function recDrawCoin(g, M, cx, cy, R, shadowY) {
+  function recDrawCoin(g, M, cx, cy, R) {
     var nz = m3vec(M, [0, 0, 1])[2];
     var back = nz < 0;
     if (back) M = m3mul(M, m3rx(180));       // на камеру смотрит обратная сторона
     var ex = m3vec(M, [1, 0, 0]), ey = m3vec(M, [0, 1, 0]);
     var kz = Math.abs(nz), dim = 0.5 + 0.5 * kz, i;
-    var gy = (shadowY === undefined ? cy : shadowY) + R * 0.98;
 
     g.save();
     g.beginPath();
-    g.ellipse(cx, gy, R * 0.86, R * 0.18, 0, 0, TWO_PI);
+    g.ellipse(cx, cy + R * 0.98, R * 0.86, R * 0.18, 0, 0, TWO_PI);
     g.fillStyle = 'rgba(16, 10, 42, 0.28)';
     g.fill();
     g.restore();
 
-    // диск: белый металл — от почти белого к серо-стальному
     g.beginPath();
     for (i = 0; i <= 48; i++) {
       var a = i * TWO_PI / 48, ca = Math.cos(a) * R * 0.98, sa = Math.sin(a) * R * 0.98;
@@ -5414,84 +5189,50 @@
     }
     g.closePath();
     var gr = g.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
-    gr.addColorStop(0, 'rgb(' + Math.round(255 * (0.40 + 0.60 * dim)) + ',' + Math.round(255 * (0.40 + 0.60 * dim)) + ',' + Math.round(255 * (0.40 + 0.60 * dim)) + ')');
-    gr.addColorStop(0.45, 'rgb(' + Math.round(226 * dim) + ',' + Math.round(232 * dim) + ',' + Math.round(241 * dim) + ')');
-    gr.addColorStop(1, 'rgb(' + Math.round(127 * dim) + ',' + Math.round(139 * dim) + ',' + Math.round(157 * dim) + ')');
+    gr.addColorStop(0, 'rgb(' + Math.round(255 * (0.35 + 0.65 * dim)) + ',' + Math.round(248 * (0.35 + 0.65 * dim)) + ',' + Math.round(216 * (0.35 + 0.65 * dim)) + ')');
+    gr.addColorStop(0.45, 'rgb(' + Math.round(244 * dim) + ',' + Math.round(217 * dim) + ',' + Math.round(124 * dim) + ')');
+    gr.addColorStop(1, 'rgb(' + Math.round(173 * dim) + ',' + Math.round(128 * dim) + ',' + Math.round(35 * dim) + ')');
     g.fillStyle = gr;
     g.fill();
     g.lineWidth = Math.max(2, R * 0.035);
-    g.strokeStyle = 'rgba(238, 242, 248, ' + (0.45 + 0.45 * kz).toFixed(3) + ')';
+    g.strokeStyle = 'rgba(255, 246, 208, ' + (0.45 + 0.45 * kz).toFixed(3) + ')';
     g.stroke();
 
-    if (kz < 0.2) return;                    // ребром к камере — рисунок не виден
+    if (kz < 0.2) return;                    // ребром к камере — надпись не видна
 
-    // внутренний обод
     g.beginPath();
     for (i = 0; i <= 48; i++) {
-      var b = i * TWO_PI / 48, c2 = Math.cos(b) * R * 0.71, s2 = Math.sin(b) * R * 0.71;
+      var b = i * TWO_PI / 48, c2 = Math.cos(b) * R * 0.74, s2 = Math.sin(b) * R * 0.74;
       var qx = cx + ex[0] * c2 + ey[0] * s2, qy = cy + ex[1] * c2 + ey[1] * s2;
       if (i) g.lineTo(qx, qy); else g.moveTo(qx, qy);
     }
     g.closePath();
     g.lineWidth = Math.max(1.5, R * 0.03);
-    g.strokeStyle = 'rgba(57, 68, 90, 0.45)';
+    g.strokeStyle = 'rgba(93, 66, 14, 0.5)';
     g.stroke();
 
-    // рисунок монеты: дальше — координаты SVG-макета 100×100 (центр монеты — 50,50)
     g.save();
     g.transform(ex[0] * R / 100, ex[1] * R / 100, ey[0] * R / 100, ey[1] * R / 100, cx, cy);
-    g.translate(-100, -100);
-    g.scale(2, 2);
     g.textAlign = 'center';
-    g.textBaseline = 'alphabetic';
-    g.fillStyle = 'rgba(50, 61, 82, 0.92)';
-
-    if (!back) {
-      // реверс: «5 РУБЛЕЙ» и ветвь орнамента вдоль нижнего и правого края
-      g.font = recFont(30, 700);
-      g.fillText('5', 45, 48);
-      recTextSpaced(g, 'РУБЛЕЙ', 45, 67, 7.2, 1.7);
-      g.strokeStyle = 'rgba(50, 61, 82, 0.55)';
-      g.lineWidth = 1.1;
-      g.lineCap = 'round';
-      g.stroke(new Path2D('M 14 59 C 21 72 37 82 55 80 C 69 78 80 68 85 54'));
-      g.stroke(new Path2D('M 22 68 C 32 78 48 85 64 82 C 74 80 82 73 87 62'));
-      var lv = [[27, 74, -38], [39, 80, -16], [52, 82, 4], [65, 80, 24], [76, 73, 46], [83, 62, 68]];
-      g.fillStyle = 'rgba(50, 61, 82, 0.55)';
-      for (i = 0; i < lv.length; i++) {
-        g.save();
-        g.translate(lv[i][0], lv[i][1]);
-        g.rotate(lv[i][2] * Math.PI / 180);
-        g.beginPath();
-        g.ellipse(0, 0, 1.3, 3.2, 0, 0, TWO_PI);
-        g.fill();
-        g.restore();
-      }
-    } else {
-      // аверс: «БАНК РОССИИ» по дуге, двуглавый орёл, «ПЯТЬ РУБЛЕЙ» внизу
-      g.save();
-      g.translate(50, 50);
-      recArcText(g, 'БАНК РОССИИ', 29.5, 7.2, 1.1);
-      g.restore();
-      g.fillStyle = 'rgba(50, 61, 82, 0.82)';
-      recEagle(g, 'rgba(50, 61, 82, 0.82)');
-      g.fillStyle = 'rgba(50, 61, 82, 0.9)';
-      recTextSpaced(g, 'ПЯТЬ РУБЛЕЙ', 50, 79.5, 6.4, 0.9);
-    }
+    g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(93, 66, 14, 0.92)';
+    g.font = recFont(58, 700);
+    g.fillText(back ? 'Р' : 'О', 0, -2);
+    g.font = recFont(15, 700);
+    g.fillText(back ? 'РЕШКА' : 'ОРЁЛ', 0, 40);
     g.restore();
   }
 
-  function recDrawCube(g, M, cx, cy, R, value, col, shadowY) {
+  function recDrawCube(g, M, cx, cy, R, value, col) {
     var vis = [], i, k, fi;
     for (fi = 0; fi < REC_CUBE_FACES.length; fi++) {
       var MF = m3mul(M, REC_CUBE_FACES[fi].F);
       var n = m3vec(MF, [0, 0, 1]);
       if (n[2] > 0.001) vis.push({ v: REC_CUBE_FACES[fi].v, MF: MF, n: n });
     }
-    var sy = shadowY === undefined ? cy : shadowY;
     g.save();
     g.beginPath();
-    g.ellipse(cx, sy + R * 1.3, R * 0.95, R * 0.2, 0, 0, TWO_PI);
+    g.ellipse(cx, cy + R * 1.3, R * 0.95, R * 0.2, 0, 0, TWO_PI);
     g.fillStyle = 'rgba(16, 10, 42, 0.26)';
     g.fill();
     g.restore();
@@ -5533,35 +5274,16 @@
     }
   }
 
-  // тот же скруглённый контур грани, но на канве записи
-  function recRoundPoly(g, pp, trim) {
-    var n = pp.length, i, cur, prev, next, l1, l2, tr, x1, y1, x2, y2;
-    g.beginPath();
-    for (i = 0; i < n; i++) {
-      cur = pp[i]; prev = pp[(i + n - 1) % n]; next = pp[(i + 1) % n];
-      l1 = Math.sqrt((prev[0] - cur[0]) * (prev[0] - cur[0]) + (prev[1] - cur[1]) * (prev[1] - cur[1]));
-      l2 = Math.sqrt((next[0] - cur[0]) * (next[0] - cur[0]) + (next[1] - cur[1]) * (next[1] - cur[1]));
-      if (l1 < 1e-6 || l2 < 1e-6) { if (i) g.lineTo(cur[0], cur[1]); else g.moveTo(cur[0], cur[1]); continue; }
-      tr = Math.min(trim, l1 * 0.42, l2 * 0.42);
-      x1 = cur[0] + (prev[0] - cur[0]) * tr / l1; y1 = cur[1] + (prev[1] - cur[1]) * tr / l1;
-      x2 = cur[0] + (next[0] - cur[0]) * tr / l2; y2 = cur[1] + (next[1] - cur[1]) * tr / l2;
-      if (i) g.lineTo(x1, y1); else g.moveTo(x1, y1);
-      g.quadraticCurveTo(cur[0], cur[1], x2, y2);
-    }
-    g.closePath();
-  }
-
-  function recDrawPoly(g, M, cx, cy, R, faces, value, col, shadowY) {
+  function recDrawPoly(g, M, cx, cy, R, faces, value, col) {
     var pm = polyModel(faces), i, k;
     var list = [];
     for (i = 0; i < pm.faces.length; i++) {
       var n = m3vec(M, pm.faces[i].n);
       if (n[2] > 0.02) list.push({ f: pm.faces[i], n: n });
     }
-    var sy = shadowY === undefined ? cy : shadowY;
     g.save();
     g.beginPath();
-    g.ellipse(cx, sy + R * 1.08, R * 0.9, R * 0.2, 0, 0, TWO_PI);
+    g.ellipse(cx, cy + R * 1.08, R * 0.9, R * 0.2, 0, 0, TWO_PI);
     g.fillStyle = 'rgba(16, 10, 42, 0.26)';
     g.fill();
     g.restore();
@@ -5569,12 +5291,13 @@
     var ink = col.l > 56 ? hsl(col.h, Math.min(70, col.s + 24), 14) : '#ffffff';
     for (k = 0; k < list.length; k++) {
       var f = list[k].f, nn = list[k].n;
-      var pp = [], v, X, Y;
+      g.beginPath();
       for (i = 0; i < f.idx.length; i++) {
-        v = m3vec(M, pm.verts[f.idx[i]]);
-        pp.push([cx + v[0] * R, cy + v[1] * R]);
+        var v = m3vec(M, pm.verts[f.idx[i]]);
+        var X = cx + v[0] * R, Y = cy + v[1] * R;
+        if (i) g.lineTo(X, Y); else g.moveTo(X, Y);
       }
-      recRoundPoly(g, pp, R * 0.11);
+      g.closePath();
       g.fillStyle = hsl(col.h, col.s, clamp(col.l + (nn[2] - 0.7) * 22 - nn[1] * 10 - nn[0] * 6, 16, 92));
       g.fill();
       g.lineWidth = Math.max(1.2, R * 0.03);
@@ -5615,15 +5338,12 @@
         var off = (st.offsets && st.offsets[idx]) || { x: 0, y: 0, r: 0 };
         var rot = (st.rots && st.rots[idx]) || { ax: 0, ay: 0, jy: 0 };
         var val = vals ? (vals[idx] || 1) : 1;
-        var rest = recRestMat(faces, val);
-        var M = settings.dice3d === false ? rest
-          : m3mul(m3mul(m3mul(m3rz(off.r), m3rx(rot.ax)), m3ry(rot.ay)), rest);
+        var M = m3mul(m3mul(m3mul(m3rz(off.r), m3rx(rot.ax)), m3ry(rot.ay)), recRestMat(faces, val));
         var col = (st.colors && st.colors[idx]) || { h: 262, s: 52, l: 60 };
         var dx = cx + off.x * k, dy = rowY + off.y * k + rot.jy * k;
-        var ground = rowY + off.y * k;         // пол: тень остаётся на нём, пока кость в воздухе
-        if (faces === 2) recDrawCoin(g, M, dx, dy, R, ground);
-        else if (faces === 6) recDrawCube(g, M, dx, dy, R, val, col, ground);
-        else recDrawPoly(g, M, dx, dy, R, faces, val, col, ground);
+        if (faces === 2) recDrawCoin(g, M, dx, dy, R);
+        else if (faces === 6) recDrawCube(g, M, dx, dy, R, val, col);
+        else recDrawPoly(g, M, dx, dy, R, faces, val, col);
       }
     }
 
@@ -5951,7 +5671,7 @@
       recBtn.textContent = recArmed ? 'запись: вкл' : 'записать';
       recBtn.classList.toggle('on', recArmed);
     }
-    toast(recArmed ? 'Запись включена: начнётся с первого касания' : 'Запись отключена');
+    toast(recArmed ? 'Запись включена: стартует за секунду до вращения' : 'Запись отключена');
   }
 
   function downloadRec() {
